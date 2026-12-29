@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard - CaloTrack</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+<nav class="navbar navbar-dark bg-success">
+  <div class="container">
+    <span class="navbar-brand fw-bold">CaloTrack</span>
+    <span class="text-white">Halo, {{ session.user }}
+      <a href="{{ url_for('logout') }}" class="btn btn-light btn-sm ms-2">Logout</a></span>
+  </div>
+</nav>
+<main class="container py-4">
+  {% for kategori, pesan in get_flashed_messages(with_categories=true) %}
+  <div class="alert alert-{{ kategori }}">{{ pesan }}</div>
+  {% endfor %}
+
+  <!-- Status harian -->
+  {% if not profil %}
+  <div class="alert alert-info">Hitung target kalorimu dulu pada kalkulator di bawah.</div>
+  {% else %}
+  {% set warna = 'success' if sisa >= 0 else ('warning' if sisa >= -200 else 'danger') %}
+  <div class="alert alert-{{ warna }}">
+    {% if sisa >= 0 %}<strong>Masih dalam batas defisit.</strong> Sisa kuota {{ sisa }} kkal.
+    {% else %}<strong>Melebihi batas kalori</strong> sebanyak {{ -sisa }} kkal.{% endif %}
+    <div class="progress mt-2" style="height: 8px">
+      <div class="progress-bar bg-{{ warna }}" style="width: {{ [total_kalori / profil.target_kalori * 100, 100]|min }}%"></div>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="row row-cols-1 row-cols-md-3 g-3 mb-4 text-center">
+    {% for label, nilai in [
+      ('Kalori masuk', total_kalori ~ (' / ' ~ profil.target_kalori if profil else '') ~ ' kkal'),
+      ('Protein masuk', total_protein ~ (' / ' ~ profil.target_protein if profil else '') ~ ' g'),
+      ('Sisa kuota kalori', sisa ~ ' kkal' if profil else '-')] %}
+    <div class="col"><div class="card card-body"><small class="text-secondary">{{ label }}</small><div class="fs-4 fw-bold">{{ nilai }}</div></div></div>
+    {% endfor %}
+  </div>
+
+  <div class="row g-4">
+    <!-- Bagian 1: Kalkulator -->
+    <div class="col-lg-6">
+      <div class="card card-body h-100">
+        <h2 class="h5">Kalkulator target kalori dan makro</h2>
+        <form method="post" action="{{ url_for('hitung') }}" class="row g-2">
+          <div class="col-6"><label class="form-label">Jenis kelamin</label>
+            <select name="jenis_kelamin" class="form-select">
+              {% for jk in ['Pria', 'Wanita'] %}
+              <option {{ 'selected' if profil and profil.jenis_kelamin == jk }}>{{ jk }}</option>
+              {% endfor %}
+            </select></div>
+          {% for nama, label, mn, mx in [('usia','Usia (tahun)',18,80), ('berat','Berat (kg)',30,300), ('tinggi','Tinggi (cm)',100,250)] %}
+          <div class="col-6"><label class="form-label">{{ label }}</label>
+            <input type="number" step="{{ 1 if nama == 'usia' else 'any' }}" min="{{ mn }}" max="{{ mx }}" name="{{ nama }}" class="form-control" value="{{ profil[nama] if profil }}" required></div>
+          {% endfor %}
+          <div class="col-12"><label class="form-label">Target langkah harian</label>
+            <select name="aktivitas" class="form-select">
+              {% for nilai, teks in aktivitas.items() %}
+              <option value="{{ nilai }}" {{ 'selected' if profil and profil.aktivitas == nilai }}>{{ teks }}</option>
+              {% endfor %}
+            </select></div>
+          <div class="col-12"><button class="btn btn-success w-100">Hitung dan simpan</button></div>
+        </form>
+        {% if profil %}
+        <ul class="list-group list-group-flush mt-3">
+          <li class="list-group-item">BMR: <strong>{{ profil.bmr }} kkal</strong></li>
+          <li class="list-group-item">TDEE: <strong>{{ profil.tdee }} kkal</strong></li>
+          <li class="list-group-item">Target defisit: <strong>{{ profil.target_kalori }} kkal</strong></li>
+          <li class="list-group-item">Target protein: <strong>{{ profil.target_protein }} g</strong></li>
+        </ul>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Bagian 2: Pencatat makanan -->
+    <div class="col-lg-6">
+      <div class="card card-body h-100">
+        <h2 class="h5">Catat makanan</h2>
+        <form method="post" action="{{ url_for('tambah') }}">
+          <label class="form-label">Waktu makan</label>
+          <select name="waktu" class="form-select mb-2">
+            {% for w in waktu_makan %}<option>{{ w }}</option>{% endfor %}
+          </select>
+          <label class="form-label">Nama makanan</label>
+          <input name="nama_makanan" class="form-control mb-2" maxlength="80" required>
+          <label class="form-label">Kalori (kkal)</label>
+          <input type="number" step="any" min="0" max="10000" name="kalori" class="form-control mb-2" required>
+          <label class="form-label">Protein (g)</label>
+          <input type="number" step="any" min="0" max="1000" name="protein" class="form-control mb-3" required>
+          <button class="btn btn-success w-100">Tambah makanan</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bagian 3: Riwayat -->
+  <div class="card card-body mt-4">
+    <div class="d-flex justify-content-between mb-2">
+      <h2 class="h5">Riwayat hari ini</h2>
+      <form method="post" action="{{ url_for('reset') }}" onsubmit="return confirm('Kosongkan semua makanan hari ini?')">
+        <button class="btn btn-outline-danger btn-sm">Reset Hari Ini</button>
+      </form>
+    </div>
+    <div class="table-responsive">
+      <table class="table align-middle">
+        <thead><tr><th>No</th><th>Waktu Makan</th><th>Menu Makanan</th><th>Kalori (kkal)</th><th>Protein (g)</th><th>Aksi</th></tr></thead>
+        <tbody>
+          {% set badge = {'Sarapan':'text-bg-warning', 'Makan Siang':'text-bg-success', 'Makan Malam':'text-bg-primary', 'Camilan':'text-bg-secondary'} %}
+          {% for m in makanan %}
+          <tr>
+            <td>{{ loop.index }}</td>
+            <td><span class="badge {{ badge[m.waktu] }}">{{ m.waktu }}</span></td>
+            <td>{{ m.nama }}</td><td>{{ m.kalori }}</td><td>{{ m.protein }}</td>
+            <td><form method="post" action="{{ url_for('hapus', indeks=loop.index0) }}">
+              <button class="btn btn-danger btn-sm">Hapus</button></form></td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" class="text-center text-secondary">Belum ada makanan. Tambahkan lewat form di atas.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</main>
+</body>
+</html>
